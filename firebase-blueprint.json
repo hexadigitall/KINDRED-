@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Reputation and identity of a KINDRED member",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "balance": { "type": "number" },
+        "tasksCompleted": { "type": "number" },
+        "tier": { "type": "string", "enum": ["Apprentice", "Journeyman", "Master", "Elder"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "balance", "tier", "createdAt"]
+    },
+    "Task": {
+      "title": "Task Mission",
+      "description": "A help request in the marketplace",
+      "type": "object",
+      "properties": {
+        "seekerId": { "type": "string" },
+        "seekerName": { "type": "string" },
+        "helperId": { "type": "string" },
+        "helperName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "bounty": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "PENDING", "ACTIVE", "COMPLETED", "DISPUTED"] },
+        "images": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seekerId", "title", "bounty", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/tasks/{taskId}": {
+      "schema": "Task",
+      "description": "Marketplace missions"
+    }
+  }
+}

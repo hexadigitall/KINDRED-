@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+
+    // User Profile Validation
+    function isValidUser(data) {
+      return data.uid == request.auth.uid &&
+             (data.displayName == null || (data.displayName is string && data.displayName.size() <= 64)) &&
+             (data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+             data.skills is list &&
+             data.balance is number && data.balance >= 0 &&
+             data.tasksCompleted is number &&
+             data.tier in ['Apprentice', 'Journeyman', 'Master', 'Elder'] &&
+             data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      // Pillar 8: Force Secure List Query
+      allow list: if isSignedIn() && (
+        resource.data.tier in ['Master', 'Elder'] || 
+        resource.data.uid == request.auth.uid
+      );
+      
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                      isValidUser(incoming()) && 
+                      incoming().keys().hasAll(['uid', 'displayName', 'photoURL', 'skills', 'balance', 'tasksCompleted', 'tier', 'createdAt']) &&
+                      incoming().keys().size() == 8 &&
+                      incoming().balance == 10 && 
+                      incoming().tier == 'Apprentice' &&
+                      incoming().tasksCompleted == 0 &&
+                      incoming().createdAt == request.time;
+      
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                      isValidUser(incoming()) && (
+                        // Action: Update Profile
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'skills'])
+                      );
+    }
+
+    // Task Validation
+    function isValidTask(data) {
+      return data.seekerId is string && data.seekerId.size() <= 128 &&
+             (data.seekerName == null || (data.seekerName is string && data.seekerName.size() <= 128)) &&
+             data.title is string && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.category is string &&
+             data.bounty is number && data.bounty >= 10 && data.bounty <= 200 &&
+             data.status in ['OPEN', 'PENDING', 'ACTIVE', 'COMPLETED', 'DISPUTED'] &&
+             data.images is list &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId);
+      allow list: if isSignedIn() && (
+        resource.data.status == 'OPEN' ||
+        resource.data.seekerId == request.auth.uid ||
+        resource.data.helperId == request.auth.uid
+      );
+      
+      allow create: if isVerified() && 
+                      isValidTask(incoming()) &&
+                      incoming().keys().hasAll(['seekerId', 'seekerName', 'title', 'description', 'category', 'bounty', 'status', 'images', 'createdAt', 'updatedAt']) &&
+                      incoming().keys().size() == 10 &&
+                      incoming().seekerId == request.auth.uid &&
+                      incoming().status == 'OPEN' &&
+                      incoming().createdAt == request.time &&
+                      incoming().updatedAt == request.time &&
+                      get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().bounty;
+      
+      allow update: if isVerified() && isValidTask(incoming()) && (
+        // Action: Join (Helper offers help)
+        (existing().status == 'OPEN' && 
+         incoming().status == 'PENDING' && 
+         incoming().helperId == request.auth.uid &&
+         (incoming().helperName == null || incoming().helperName is string) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'helperId', 'helperName', 'updatedAt']) &&
+         incoming().updatedAt == request.time) ||
+        
+        // Action: Confirm (Seeker accepts helper)
+        (isOwner(existing().seekerId) && 
+         existing().status == 'PENDING' && 
+         incoming().status == 'ACTIVE' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+         incoming().updatedAt == request.time) ||
+        
+        // Action: Complete (Seeker confirms work)
+        (isOwner(existing().seekerId) && 
+         existing().status == 'ACTIVE' && 
+         incoming().status == 'COMPLETED' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+         incoming().updatedAt == request.time) ||
+         
+        // Action: Dispute
+        (existing().status == 'ACTIVE' && 
+         (isOwner(existing().seekerId) || isOwner(existing().helperId)) &&
+         incoming().status == 'DISPUTED' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+         incoming().updatedAt == request.time)
+      );
+    }
+  }
+}

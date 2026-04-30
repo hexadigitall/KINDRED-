@@ -1,0 +1,14 @@
+{
+  "name": "KINDRED",
+  "description": "A decentralized community platform for peer-to-peer guidance and home maintenance, powered by a $KIND token economy.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "real-time-chat",
+    "escrow-simulation",
+    "reputation-system"
+  ]
+}
